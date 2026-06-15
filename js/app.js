@@ -282,6 +282,8 @@
     return (
       paths.find((p) => /MainActivity\.kt$/.test(p)) ||
       paths.find((p) => /App\.swift$/.test(p)) ||
+      paths.find((p) => /(^|\/)popup\.html$/.test(p)) ||
+      paths.find((p) => /(^|\/)manifest\.json$/.test(p)) ||
       paths.find((p) => /README\.md$/i.test(p)) ||
       paths[0] ||
       null
@@ -417,6 +419,9 @@
       xml: "language-xml", json: "language-json", md: "language-markdown",
       toml: "language-ini", properties: "language-ini", yml: "language-yaml",
       yaml: "language-yaml", gradle: "language-groovy", pro: "language-ini",
+      js: "language-javascript", mjs: "language-javascript",
+      ts: "language-typescript", html: "language-xml", htm: "language-xml",
+      css: "language-css", svg: "language-xml",
     };
     return map[ext] || "language-plaintext";
   }
@@ -464,7 +469,21 @@
     const yml = state.project["project.yml"];
     const ymlMatch = yml?.match(/^name:\s*(\S+)/m);
     if (ymlMatch) return ymlMatch[1];
+    const manifestJson = state.project["manifest.json"];
+    if (manifestJson) {
+      try {
+        const name = JSON.parse(manifestJson).name;
+        if (name) return slugify(name);
+      } catch { /* malformed/partial manifest — fall through */ }
+    }
     return "appforge-project";
+  }
+
+  function slugify(name) {
+    const slug = name.toLowerCase().trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return slug || "appforge-project";
   }
 
   // ---------- Deploy ----------

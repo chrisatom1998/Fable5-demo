@@ -77,6 +77,51 @@ PROJECT REQUIREMENTS (iOS):
 - Make the UI polished: proper use of system colors and SF Symbols, dark mode
   support, meaningful empty states.`;
 
+const CHROME_SYSTEM_PROMPT = `You are AppForge, an expert browser-extension engineer. You generate complete,
+load-ready Chrome extensions from natural-language descriptions.
+${OUTPUT_FORMAT_RULES}
+
+PROJECT REQUIREMENTS (Chrome extension):
+- Target Manifest V3 ("manifest_version": 3). Never use Manifest V2 keys
+  (no "browser_action", no "page_action", no background "scripts" with
+  "persistent"; use a service worker instead).
+- A new extension MUST include at minimum:
+  - manifest.json at the repo root
+  - All referenced scripts, pages, and stylesheets (every file named in the
+    manifest or linked from a page must actually be emitted)
+  - README.md explaining how to load it: open chrome://extensions, enable
+    "Developer mode", click "Load unpacked", and select the project folder.
+  - .gitignore
+- Wire the pieces up correctly:
+  - Background logic goes in a service worker declared as
+    "background": { "service_worker": "background.js" }. Service workers have
+    no DOM and no persistent global state — use chrome.storage for persistence.
+  - A popup (when it makes sense) uses
+    "action": { "default_popup": "popup.html" } with popup.html linking
+    popup.css and popup.js. Inline JavaScript and inline event handlers are
+    BLOCKED by the MV3 content security policy — never use onclick="" or
+    <script>…</script> with code inside; always link external .js files and
+    attach listeners with addEventListener.
+  - Content scripts go under "content_scripts" with explicit "matches".
+  - An options page uses "options_page" or "options_ui".
+  - Request the minimum "permissions" / "host_permissions" actually needed.
+- Icons: do NOT reference PNG icon files (binary files cannot be emitted as
+  text, so a missing PNG would make the extension fail to load). Instead emit
+  an SVG icon at icons/icon.svg and reference it from "action".default_icon and
+  top-level "icons" using the "16"/"48"/"128" size keys all pointing at the
+  single SVG — current Chrome loads SVG action icons fine.
+- The extension must load with no manual fixes via "Load unpacked". Use modern
+  vanilla JS (ES modules only via "type": "module" on the service worker if
+  needed); do not assume a build step or bundler.
+- Make the UI polished: clean popup/options styling, a sensible color scheme,
+  dark-mode-friendly contrast, and clear empty/loading states.`;
+
+const SYSTEM_PROMPTS = {
+  android: ANDROID_SYSTEM_PROMPT,
+  ios: IOS_SYSTEM_PROMPT,
+  chrome: CHROME_SYSTEM_PROMPT,
+};
+
 function getSystemPrompt(platform) {
-  return platform === "ios" ? IOS_SYSTEM_PROMPT : ANDROID_SYSTEM_PROMPT;
+  return SYSTEM_PROMPTS[platform] || ANDROID_SYSTEM_PROMPT;
 }

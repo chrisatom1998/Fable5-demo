@@ -1,6 +1,6 @@
-# AppForge — AI App Generator for Android (and iOS)
+# AppForge — AI App Generator for Android, iOS, and Chrome Extensions
 
-AppForge is a browser-based app generator in the spirit of Google AI Studio: describe the app you want in plain English, pick your favorite LLM, paste your API key, and it generates a **complete, buildable mobile project** that you can download as a ZIP or push straight to GitHub.
+AppForge is a browser-based app generator in the spirit of Google AI Studio: describe the app you want in plain English, pick your favorite LLM, paste your API key, and it generates a **complete, buildable project** — an Android app, an iOS app, or a **Chrome extension** — that you can download as a ZIP or push straight to GitHub.
 
 Everything runs client-side — there is no backend. Your API keys live in your browser's localStorage and requests go directly from your browser to the LLM provider and to GitHub.
 
@@ -9,7 +9,7 @@ Everything runs client-side — there is no backend. Your API keys live in your 
 ## Features
 
 - **Bring your own LLM** — Anthropic Claude (Opus 4.8, Fable 5, Sonnet 4.6, Haiku 4.5), OpenAI (GPT‑5.x, GPT‑4.x), or Google Gemini (2.5 Pro/Flash), plus a custom model‑ID field for anything newer. Responses stream live into the UI.
-- **Full project generation** — Android projects use Kotlin + Jetpack Compose + Material 3 with Gradle Kotlin DSL and a version catalog, ready to open in **Android Studio**. iOS projects use SwiftUI with an XcodeGen `project.yml`, ready for **Xcode**.
+- **Full project generation** — Android projects use Kotlin + Jetpack Compose + Material 3 with Gradle Kotlin DSL and a version catalog, ready to open in **Android Studio**. iOS projects use SwiftUI with an XcodeGen `project.yml`, ready for **Xcode**. Chrome extensions are **Manifest V3** with a service worker, popup/options pages, and content scripts as needed — ready to **Load unpacked** in `chrome://extensions`.
 - **Iterative refinement** — keep chatting to change the app; the model emits only the new/changed files and they're merged into the project, with deletions handled too.
 - **Live workspace** — file tree and syntax-highlighted code viewer update in real time while the model streams.
 - **Export anywhere**
@@ -34,15 +34,17 @@ Everything runs client-side — there is no backend. Your API keys live in your 
      - Gemini: [aistudio.google.com](https://aistudio.google.com)
    - **GitHub token** (optional, only needed for Deploy): a fine-grained or classic PAT that can create repositories and write contents.
 
-3. Pick a target platform (**Android** or **iOS**), describe your app, and hit **Generate** (or Ctrl/Cmd+Enter).
+3. Pick a target platform (**Android**, **iOS**, or **Chrome Extension**), describe what you want, and hit **Generate** (or Ctrl/Cmd+Enter).
 
-4. Iterate ("add dark mode", "persist tasks with Room", …), then **Download ZIP** or **Deploy to GitHub**.
+4. Iterate ("add dark mode", "persist tasks with Room", "add an options page", …), then **Download ZIP** or **Deploy to GitHub**.
 
 ## Building the generated apps
 
 **Android:** unzip (or clone the deployed repo) and open the folder in Android Studio. The project includes `gradle/wrapper/gradle-wrapper.properties`; Android Studio restores the wrapper and syncs automatically. Then just Run ▶.
 
 **iOS:** install [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), run `xcodegen generate` in the project folder, and open the generated `.xcodeproj` in Xcode. Alternatively, create a fresh SwiftUI app project in Xcode and drag in the `Sources/` files. Each generated project's README repeats these steps.
+
+**Chrome extension:** unzip (or clone the deployed repo), open `chrome://extensions`, toggle on **Developer mode**, click **Load unpacked**, and select the project folder (the one containing `manifest.json`). After editing files, hit the reload ↻ button on the extension card. Each generated extension's README repeats these steps.
 
 ## How it works
 
