@@ -87,6 +87,9 @@ const PROVIDERS = {
       if (!res.ok) throw await apiError("OpenAI", res);
 
       await readSSE(res, (data) => {
+        if (data.error) {
+          throw new Error(`OpenAI stream error: ${data.error.message || "unknown"}`);
+        }
         const delta = data.choices?.[0]?.delta?.content;
         if (delta) onText(delta);
       });
@@ -123,6 +126,13 @@ const PROVIDERS = {
       if (!res.ok) throw await apiError("Gemini", res);
 
       await readSSE(res, (data) => {
+        if (data.error) {
+          throw new Error(`Gemini stream error: ${data.error.message || "unknown"}`);
+        }
+        const blockReason = data.promptFeedback?.blockReason;
+        if (blockReason) {
+          throw new Error(`Gemini blocked the request: ${blockReason}`);
+        }
         const parts = data.candidates?.[0]?.content?.parts;
         if (parts) {
           for (const p of parts) if (p.text) onText(p.text);
@@ -138,6 +148,20 @@ async function readSSE(res, onData) {
   const decoder = new TextDecoder();
   let buffer = "";
 
+  const processLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) return;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === "[DONE]") return;
+    let data;
+    try {
+      data = JSON.parse(payload);
+    } catch {
+      return; // ignore malformed keep-alives
+    }
+    onData(data);
+  };
+
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -145,20 +169,14 @@ async function readSSE(res, onData) {
 
     const lines = buffer.split("\n");
     buffer = lines.pop(); // keep the trailing partial line in the buffer
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith("data:")) continue;
-      const payload = trimmed.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      let data;
-      try {
-        data = JSON.parse(payload);
-      } catch {
-        continue; // ignore malformed keep-alives
-      }
-      onData(data);
-    }
+    for (const line of lines) processLine(line);
   }
+
+  // Flush any bytes the decoder was still holding, then process whatever final
+  // event remained in the buffer (a last event without a trailing newline would
+  // otherwise be dropped).
+  buffer += decoder.decode();
+  for (const line of buffer.split("\n")) processLine(line);
 }
 
 async function apiError(provider, res) {

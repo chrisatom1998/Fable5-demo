@@ -14,6 +14,8 @@
     selectedFile: null,
     streaming: false,
     abortController: null,
+    followStream: true, // auto-open the file being written, until the user clicks one
+    deletedPaths: new Set(), // paths deleted since the last deploy, to sync on push
   };
 
   const SETTINGS_KEY = "appforge.settings.v1";
@@ -205,14 +207,17 @@
     }
 
     els.promptInput.value = "";
-    addMessage("user", prompt);
+    const userBody = addMessage("user", prompt);
     state.history.push({ role: "user", content: prompt });
 
     const assistantBody = addMessage("assistant", "");
     setStreaming(true);
+    state.followStream = true;
 
     let raw = "";
     let lastRender = 0;
+    let aborted = false;
+    let failed = false;
     state.abortController = new AbortController();
 
     const renderProgress = () => {
@@ -240,23 +245,27 @@
       });
     } catch (err) {
       if (err.name === "AbortError") {
-        assistantBody.textContent += "\n[stopped]";
+        aborted = true;
       } else {
+        failed = true;
         addMessage("error", err.message);
-        // Drop the failed user turn so a retry doesn't duplicate it weirdly;
-        // keep it if we already got partial output worth preserving.
-        if (!raw) state.history.pop();
       }
     } finally {
       setStreaming(false);
       state.abortController = null;
     }
 
-    if (raw) {
-      state.history.push({ role: "assistant", content: raw });
-      const parsed = parseGeneratedOutput(raw);
+    // An interrupted stream may end mid-file. Drop that unterminated trailing
+    // block so we never persist a half-written file or feed malformed output
+    // back to the model on the next turn.
+    const clean = aborted || failed ? stripPartialTail(raw) : raw;
+
+    if (clean.trim()) {
+      const parsed = parseGeneratedOutput(clean);
+      state.history.push({ role: "assistant", content: clean });
       applyToProject(parsed);
-      assistantBody.textContent = parsed.notes || "Project updated.";
+      assistantBody.textContent =
+        (parsed.notes || "Project updated.") + (aborted ? "\n[stopped]" : "");
       addFilesSummary(assistantBody, parsed);
       renderTree();
       // Auto-open the most useful entry point.
@@ -265,16 +274,48 @@
           ? state.selectedFile
           : pickDefaultFile();
       if (open) selectFile(open);
+    } else {
+      // Nothing usable came back — roll the turn back and clear the half-rendered
+      // bubbles so chat and history stay consistent, and let the user retry.
+      state.history.pop();
+      assistantBody.parentElement?.remove();
+      userBody.parentElement?.remove();
+      if (!els.promptInput.value.trim()) els.promptInput.value = prompt;
+      if (!els.chatMessages.querySelector(".message")) {
+        els.chatEmpty.classList.remove("hidden");
+      }
     }
     updateActionButtons();
   }
 
   function applyToProject(parsed) {
     for (const [path, file] of Object.entries(parsed.files)) {
-      // Partial files (from a stopped stream) are kept too — better than losing them.
       state.project[path] = file.content;
+      state.deletedPaths.delete(path); // re-created — no longer a pending deletion
     }
-    for (const path of parsed.deletions) delete state.project[path];
+    for (const path of parsed.deletions) {
+      if (path in state.project) {
+        delete state.project[path];
+        state.deletedPaths.add(path); // remember to remove it from the repo on deploy
+      }
+    }
+  }
+
+  /**
+   * Remove an unterminated trailing ===FILE: block (no matching ===ENDFILE===)
+   * from an interrupted stream, so only complete files are kept.
+   */
+  function stripPartialTail(raw) {
+    const lines = raw.split("\n");
+    let openAt = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (openAt === -1) {
+        if (/^===FILE:\s*(.+?)\s*===\s*$/.test(lines[i])) openAt = i;
+      } else if (/^===ENDFILE===\s*$/.test(lines[i])) {
+        openAt = -1;
+      }
+    }
+    return openAt === -1 ? raw : lines.slice(0, openAt).join("\n");
   }
 
   function pickDefaultFile() {
@@ -379,8 +420,9 @@
       merged[path] = file.content;
       if (file.partial) {
         streamingPaths.add(path);
-        // Live-follow the file currently being written.
-        showFile(path, file.content, true);
+        // Live-follow the file currently being written, unless the user has
+        // clicked a different file to inspect during this stream.
+        if (state.followStream) showFile(path, file.content, true);
       }
     }
     const paths = Object.keys(merged);
@@ -391,6 +433,8 @@
 
   // ---------- Code viewer ----------
   function selectFile(path) {
+    // A manual selection during streaming opts out of auto-following the writer.
+    if (state.streaming) state.followStream = false;
     state.selectedFile = path;
     showFile(path, state.project[path] ?? "", false);
     renderTree();
@@ -430,6 +474,8 @@
     state.project = {};
     state.history = [];
     state.selectedFile = null;
+    state.deletedPaths = new Set();
+    state.followStream = true;
     els.chatMessages.innerHTML = "";
     els.chatMessages.appendChild(els.chatEmpty);
     els.chatEmpty.classList.remove("hidden");
@@ -498,10 +544,12 @@
         token: settings.githubToken,
         repoName,
         files: state.project,
+        deletions: [...state.deletedPaths],
         commitMessage: els.commitMsgInput.value.trim() || "Generated with AppForge",
         isPrivate: els.repoPrivateInput.checked,
         onLog: (m) => log(m),
       });
+      state.deletedPaths.clear(); // deletions are now reflected in the repo
       const link = document.createElement("a");
       link.href = url;
       link.target = "_blank";
@@ -520,6 +568,9 @@
     const hasProject = Object.keys(state.project).length > 0;
     els.downloadBtn.disabled = !hasProject;
     els.deployBtn.disabled = !hasProject;
+    // The platform is locked once a project exists — switching mid-project would
+    // produce an incoherent codebase, so disable the selector to match.
+    els.platformSelect.disabled = hasProject;
   }
 
   els.settingsBtn.addEventListener("click", openSettings);

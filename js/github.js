@@ -6,7 +6,7 @@
  */
 const GH_API = "https://api.github.com";
 
-async function deployToGitHub({ token, repoName, files, commitMessage, isPrivate, onLog }) {
+async function deployToGitHub({ token, repoName, files, deletions = [], commitMessage, isPrivate, onLog }) {
   const headers = {
     authorization: `Bearer ${token}`,
     accept: "application/vnd.github+json",
@@ -69,8 +69,31 @@ async function deployToGitHub({ token, repoName, files, commitMessage, isPrivate
     onLog(`  ✓ ${path} (${pushed}/${paths.length})`);
   }
 
+  // Remove files deleted from the project since the last deploy, so the repo
+  // stays in sync. Skip any path that's also being written this push.
+  const toDelete = deletions.filter((path) => !(path in files));
+  let removed = 0;
+  for (const path of toDelete) {
+    const url = `${GH_API}/repos/${login}/${repoName}/contents/${encodePath(path)}`;
+    const existing = await fetch(url, { headers });
+    if (!existing.ok) continue; // already gone (or never pushed) — nothing to do
+    const sha = (await existing.json()).sha;
+    const delRes = await fetch(url, {
+      method: "DELETE",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ message: `${commitMessage} (delete ${path})`, sha }),
+    });
+    if (!delRes.ok) {
+      const err = await delRes.json().catch(() => ({}));
+      throw new Error(`Failed to delete ${path}: ${err.message || delRes.status}`);
+    }
+    removed++;
+    onLog(`  ✕ ${path} (deleted)`);
+  }
+
   const repoUrl = `https://github.com/${login}/${repoName}`;
-  onLog(`Done — ${pushed} files pushed to ${repoUrl}`);
+  const removedNote = removed ? `, ${removed} removed` : "";
+  onLog(`Done — ${pushed} files pushed${removedNote} to ${repoUrl}`);
   return repoUrl;
 }
 
@@ -82,9 +105,10 @@ function encodePath(path) {
 function toBase64(str) {
   const bytes = new TextEncoder().encode(str);
   let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  // Build the binary string one byte at a time — spreading large chunks into
+  // String.fromCharCode(...) can overflow the argument-count limit on big files.
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
   }
   return btoa(binary);
 }
