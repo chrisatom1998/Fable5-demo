@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.js';
 import { ROAD_HALF_WIDTH, WALL_HALF_WIDTH } from './track.js';
+import { makeItemBox, makeShellMesh, makeBananaMesh } from './fx.js';
 
 export const ITEM_INFO = {
   mushroom: { icon: '🍄', label: 'Boost' },
@@ -27,72 +28,31 @@ export function rollItem(rank, total) {
   return 'mushroom';
 }
 
-function emojiSprite(emoji, size = 1.4) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.font = '100px serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(emoji, 64, 72);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-  sprite.scale.set(size, size, 1);
-  return sprite;
-}
-
-function questionTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.font = 'bold 96px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fff';
-  ctx.fillText('?', 64, 70);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 export class ItemManager {
-  constructor(scene, track, audio) {
+  constructor(scene, track, audio, fx) {
     this.scene = scene;
     this.track = track;
     this.audio = audio;
+    this.fx = fx;
     this.boxes = [];
     this.shells = [];   // { mesh, pos, dir, speed, life, bounces, homing, target, owner }
     this.bananas = [];  // { mesh, pos, owner }
     this.time = 0;
 
     this._buildBoxes();
-    this.shellGeoGreen = new THREE.SphereGeometry(0.45, 16, 12);
-    this.shellMatGreen = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.3, metalness: 0.2, emissive: 0x0a2e0c });
-    this.shellMatRed = new THREE.MeshStandardMaterial({ color: 0xc62828, roughness: 0.3, metalness: 0.2, emissive: 0x3d0a0a });
   }
 
   _buildBoxes() {
-    const boxGeo = new THREE.BoxGeometry(1.5, 1.5, 1.5);
-    const boxMat = new THREE.MeshStandardMaterial({
-      color: 0x64b5f6, transparent: true, opacity: 0.55,
-      roughness: 0.1, metalness: 0.3, emissive: 0x1a4a7a,
-    });
-    const qTex = questionTexture();
     // Rows of 3 boxes at intervals around the circuit.
     const rows = [110, 330, 560, 780];
     for (const idx of rows) {
       for (const lat of [-4.5, 0, 4.5]) {
         const s = this.track.sample(idx);
-        const mesh = new THREE.Mesh(boxGeo, boxMat.clone());
-        mesh.castShadow = true;
-        const q = new THREE.Sprite(new THREE.SpriteMaterial({ map: qTex, transparent: true, depthWrite: false }));
-        q.scale.set(1.1, 1.1, 1);
-        mesh.add(q);
-        const pos = s.pos.clone().addScaledVector(s.normal, lat).setY(1.1);
-        mesh.position.copy(pos);
-        this.scene.add(mesh);
-        this.boxes.push({ mesh, pos, respawn: 0, phase: Math.random() * Math.PI * 2 });
+        const { group, cube, glow } = makeItemBox();
+        const pos = s.pos.clone().addScaledVector(s.normal, lat).setY(1.15);
+        group.position.copy(pos);
+        this.scene.add(group);
+        this.boxes.push({ group, cube, glow, pos, respawn: 0, spawnScale: 1, phase: Math.random() * Math.PI * 2 });
       }
     }
   }
@@ -131,8 +91,9 @@ export class ItemManager {
       }
       case 'banana': {
         const back = new THREE.Vector3(Math.sin(kart.heading), 0, Math.cos(kart.heading)).multiplyScalar(-2.5);
-        const mesh = emojiSprite('🍌', 1.6);
-        mesh.position.copy(kart.pos).add(back).setY(0.7);
+        const mesh = makeBananaMesh();
+        mesh.rotation.y = Math.random() * Math.PI * 2;
+        mesh.position.copy(kart.pos).add(back).setY(0.12);
         this.scene.add(mesh);
         this.bananas.push({ mesh, pos: mesh.position, owner: kart, armDelay: 0.6 });
         break;
@@ -140,9 +101,8 @@ export class ItemManager {
       case 'green':
       case 'red': {
         const dir = new THREE.Vector3(Math.sin(kart.heading), 0, Math.cos(kart.heading));
-        const mesh = new THREE.Mesh(this.shellGeoGreen, item === 'red' ? this.shellMatRed : this.shellMatGreen);
-        mesh.castShadow = true;
-        mesh.position.copy(kart.pos).addScaledVector(dir, 2.2).setY(0.5);
+        const mesh = makeShellMesh(item === 'red' ? 0xc62828 : 0x2e7d32);
+        mesh.position.copy(kart.pos).addScaledVector(dir, 2.2).setY(0.35);
         this.scene.add(mesh);
         let target = null;
         if (item === 'red') {
@@ -164,21 +124,32 @@ export class ItemManager {
   update(dt, karts, onEvent) {
     this.time += dt;
 
-    // Item boxes: spin, bob, respawn, collect.
+    // Item boxes: spin, bob, hue-cycle, respawn, collect.
     for (const box of this.boxes) {
       if (box.respawn > 0) {
         box.respawn -= dt;
-        box.mesh.visible = box.respawn <= 0;
+        if (box.respawn <= 0) {
+          box.group.visible = true;
+          box.spawnScale = 0.01; // pop back in
+        }
         continue;
       }
-      box.mesh.rotation.y += dt * 1.6;
-      box.mesh.rotation.x += dt * 0.9;
-      box.mesh.position.y = 1.1 + Math.sin(this.time * 2 + box.phase) * 0.15;
+      if (box.spawnScale < 1) {
+        box.spawnScale = Math.min(1, box.spawnScale + dt * 3);
+        const e = 1 - Math.pow(1 - box.spawnScale, 3); // ease-out
+        box.group.scale.setScalar(e);
+      }
+      box.cube.material.uniforms.uTime.value = this.time;
+      box.cube.rotation.y += dt * 1.4;
+      box.cube.rotation.x += dt * 0.8;
+      box.glow.material.color.setHSL((this.time * 0.22 + box.phase) % 1, 0.9, 0.7);
+      box.group.position.y = 1.15 + Math.sin(this.time * 2 + box.phase) * 0.15;
       for (const kart of karts) {
         if (kart.finished) continue;
-        if (kart.pos.distanceToSquared(box.pos) < 2.2 * 2.2) {
+        if (kart.pos.distanceToSquared(box.group.position) < 2.2 * 2.2) {
           box.respawn = 3;
-          box.mesh.visible = false;
+          box.group.visible = false;
+          this.fx.burst(box.group.position, 0xffe082, 0x80d8ff);
           if (!kart.item) {
             kart.item = rollItem(kart.rank, karts.length);
             kart.tripleCharges = kart.item === 'triple' ? 3 : 0;
@@ -230,6 +201,7 @@ export class ItemManager {
             if (kart.isPlayer || sh.owner?.isPlayer) this.audio.hit();
             onEvent?.('shellHit', kart);
           }
+          this.fx.burst(sh.pos, 0xffab40, 0xff5252, 22);
           this._removeShell(i);
           break;
         }
@@ -247,6 +219,7 @@ export class ItemManager {
             if (kart.isPlayer) this.audio.hit();
             onEvent?.('bananaHit', kart);
           }
+          this.fx.burst(b.pos, 0xffe135, 0xfff59d, 18);
           this.scene.remove(b.mesh);
           this.bananas.splice(i, 1);
           break;

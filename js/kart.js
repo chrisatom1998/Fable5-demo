@@ -18,8 +18,8 @@ function nameSprite(text, colorHex) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  sprite.scale.set(4, 1, 1);
-  sprite.position.y = 2.6;
+  sprite.scale.set(3, 0.75, 1);
+  sprite.position.y = 2.4;
   return sprite;
 }
 
@@ -28,7 +28,10 @@ function buildKartMesh(character) {
   const group = new THREE.Group();
   const bodyMats = [];
   const mat = (color, opts = {}) => {
-    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.35, ...opts });
+    // Car-paint look: clearcoat over a slightly metallic base (needs scene.environment).
+    const m = new THREE.MeshPhysicalMaterial({
+      color, roughness: 0.38, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.12, ...opts,
+    });
     bodyMats.push(m);
     return m;
   };
@@ -100,13 +103,20 @@ function buildKartMesh(character) {
   driver.position.z = -0.35;
   group.add(driver);
 
-  // Boost flame (hidden unless boosting)
-  const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.28, 1.2, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffa726, transparent: true, opacity: 0.9 })
+  // Boost flame (hidden unless boosting): white-hot core inside an orange plume.
+  const flame = new THREE.Group();
+  const outer = new THREE.Mesh(
+    new THREE.ConeGeometry(0.3, 1.4, 10),
+    new THREE.MeshBasicMaterial({ color: 0xff7020, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false })
   );
-  flame.rotation.x = -Math.PI / 2;
-  flame.position.set(0, 0.72, -2.1);
+  const core = new THREE.Mesh(
+    new THREE.ConeGeometry(0.16, 1.0, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  outer.position.y = -0.15;
+  flame.add(outer, core);
+  flame.rotation.x = -Math.PI / 2; // cone tips point backwards (-Z)
+  flame.position.set(0, 0.72, -1.9);
   flame.visible = false;
   group.add(flame);
 

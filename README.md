@@ -51,7 +51,7 @@ Like the classics, item odds depend on your position — leaders pull bananas an
 - **7 racers** on track: you plus 6 AI drivers with individual skill levels, racing lines, hazard dodging, and rubber-banding to keep the pack close.
 - **Arcade physics** — off-road grass slows you down, invisible barriers keep you in the corridor, heavier karts shove lighter ones in contact.
 - **Full race flow** — 3-2-1-GO countdown, live standings, lap counter, race timer, minimap, wrong-way warning, and a results podium.
-- **Crisp 3D rendering** — real-time shadows, ACES tone mapping, procedural asphalt/grass/curb textures, sky dome, clouds, trees, and distant mountains, all generated in code.
+- **Crisp 3D rendering** — real-time shadows, ACES tone mapping, environment-mapped clearcoat car paint, iridescent shader-driven item boxes with sparkle bursts, 3D shell and banana models, procedural asphalt/grass/curb textures, sky dome, clouds, trees, and distant mountains, all generated in code.
 - **Synthesized audio** — engine hum, countdown, pickups, boosts, and impacts via WebAudio (no sound files).
 
 ## Code layout
@@ -64,6 +64,7 @@ js/track.js        spline track, road mesh, scenery, textures
 js/kart.js         kart 3D model + arcade physics
 js/ai.js           AI drivers
 js/items.js        item boxes, power-ups, shells, bananas
+js/fx.js           item-box shader, particle bursts, item meshes
 js/characters.js   the 7-character roster
 js/input.js        keyboard + mouse-drag controls
 js/hud.js          HUD + minimap

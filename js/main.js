@@ -4,6 +4,7 @@ import { Track } from './track.js';
 import { Kart } from './kart.js';
 import { AIDriver } from './ai.js';
 import { ItemManager, ITEM_INFO } from './items.js';
+import { FX } from './fx.js';
 import { Input } from './input.js';
 import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
@@ -47,12 +48,45 @@ sun.shadow.camera.far = 400;
 sun.shadow.bias = -0.0004;
 scene.add(sun, sun.target);
 
+// Environment map so clearcoat paint, shells, and chrome pick up real reflections.
+// Rendered once from a tiny stand-in scene (sky gradient + ground + sun disc).
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 256;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#3b7fd4');
+  grad.addColorStop(0.5, '#9ecdf5');
+  grad.addColorStop(0.55, '#dff0d0');
+  grad.addColorStop(1, '#4c8a3f');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 4, 256);
+  const envTex = new THREE.CanvasTexture(c);
+  envTex.colorSpace = THREE.SRGBColorSpace;
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(100, 16, 12),
+    new THREE.MeshBasicMaterial({ map: envTex, side: THREE.BackSide })
+  );
+  const sunDisc = new THREE.Mesh(
+    new THREE.SphereGeometry(9, 12, 8),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.7, 4) })
+  );
+  sunDisc.position.set(-45, 65, 30);
+  envScene.add(dome, sunDisc);
+  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+  scene.environmentIntensity = 0.5; // reflections without washing out albedo
+  pmrem.dispose();
+}
+
 // ---------- world ----------
 
 const track = new Track(scene);
 const audio = new GameAudio();
 const input = new Input(canvas);
-const items = new ItemManager(scene, track, audio);
+const fx = new FX(scene);
+const items = new ItemManager(scene, track, audio, fx);
 
 let karts = [];
 let aiDrivers = [];
@@ -306,6 +340,7 @@ function frame(now) {
   for (const kart of karts) kart.update(dt);
   resolveKartCollisions();
   items.update(dt, karts, onItemEvent);
+  fx.update(dt);
   updateRanks();
 
   // Finish detection
