@@ -1,63 +1,75 @@
-# AppForge — AI App Generator for Android (and iOS)
+# Turbo Circuit 🏁
 
-AppForge is a browser-based app generator in the spirit of Google AI Studio: describe the app you want in plain English, pick your favorite LLM, paste your API key, and it generates a **complete, buildable mobile project** that you can download as a ZIP or push straight to GitHub.
+A Mario Kart-style 3D racing game that runs entirely in the browser — no build step, no dependencies to install (Three.js is vendored in `vendor/`).
 
-Everything runs client-side — there is no backend. Your API keys live in your browser's localStorage and requests go directly from your browser to the LLM provider and to GitHub.
+![Genre](https://img.shields.io/badge/genre-kart%20racer-orange) ![Tech](https://img.shields.io/badge/tech-Three.js%20%2B%20vanilla%20JS-blue)
 
-![Architecture: browser → LLM provider API / GitHub API](docs/architecture.md)
+## Play it
 
-## Features
+Serve the folder with any static file server and open it in a browser:
 
-- **Bring your own LLM** — Anthropic Claude (Opus 4.8, Fable 5, Sonnet 4.6, Haiku 4.5), OpenAI (GPT‑5.x, GPT‑4.x), or Google Gemini (2.5 Pro/Flash), plus a custom model‑ID field for anything newer. Responses stream live into the UI.
-- **Full project generation** — Android projects use Kotlin + Jetpack Compose + Material 3 with Gradle Kotlin DSL and a version catalog, ready to open in **Android Studio**. iOS projects use SwiftUI with an XcodeGen `project.yml`, ready for **Xcode**.
-- **Iterative refinement** — keep chatting to change the app; the model emits only the new/changed files and they're merged into the project, with deletions handled too.
-- **Live workspace** — file tree and syntax-highlighted code viewer update in real time while the model streams.
-- **Export anywhere**
-  - **Download ZIP** — unzip and open in Android Studio / Xcode.
-  - **Deploy to GitHub** — creates the repository (or updates an existing one) under your account using a personal access token, file by file via the GitHub REST API.
+```bash
+cd Fable5-demo
+python3 -m http.server 8080
+# open http://localhost:8080
+```
 
-## Getting started
+(A server is required because the game uses ES modules — opening `index.html` directly via `file://` won't work in most browsers.)
 
-1. Serve the folder with any static file server (opening `index.html` directly also works in most browsers, but a server is more reliable):
+## How to play
 
-   ```bash
-   cd Fable5-demo
-   python3 -m http.server 8080
-   # then open http://localhost:8080
-   ```
+1. **Pick your racer** — choose one of 7 characters, each with different speed, acceleration, handling, and weight. The other 6 are driven by AI.
+2. **Race 3 laps** against the field. Drive into the floating **? boxes** to grab a power-up, then fire it with **Space**.
 
-2. Click **⚙ Settings** and configure:
-   - **Provider + model** — e.g. Anthropic with `claude-opus-4-8` (the default and recommended model for code generation).
-   - **API key** for that provider:
-     - Anthropic: [console.anthropic.com](https://console.anthropic.com) (browser calls use Anthropic's official CORS support)
-     - OpenAI: [platform.openai.com](https://platform.openai.com)
-     - Gemini: [aistudio.google.com](https://aistudio.google.com)
-   - **GitHub token** (optional, only needed for Deploy): a fine-grained or classic PAT that can create repositories and write contents.
+### Controls
 
-3. Pick a target platform (**Android** or **iOS**), describe your app, and hit **Generate** (or Ctrl/Cmd+Enter).
+| Input | Action |
+| --- | --- |
+| `W` / `↑` | Accelerate |
+| `S` / `↓` | Brake / reverse |
+| `A` `D` / `←` `→` | Steer |
+| **Mouse drag** | Steer (hold the button and drag left/right; keyboard still handles the gas) |
+| `Shift` | Hold while steering to drift — charge blue then orange sparks, release for a mini-turbo |
+| `Space` / `Enter` | Use held item |
+| `M` | Mute / unmute |
 
-4. Iterate ("add dark mode", "persist tasks with Room", …), then **Download ZIP** or **Deploy to GitHub**.
+### Power-ups
 
-## Building the generated apps
+| Item | Effect |
+| --- | --- |
+| 🍄 Mushroom | Short speed boost |
+| 🍄³ Triple Mushroom | Three boosts, fired one at a time |
+| 🐢 Green Shell | Straight-line projectile, bounces off walls |
+| 🎯 Homing Shell | Chases the racer directly ahead of you |
+| 🍌 Banana | Dropped behind you; spins out whoever hits it |
+| ⭐ Star | Temporary invincibility + speed; ram rivals to spin them |
+| ⚡ Lightning | Shrinks and slows every other racer |
 
-**Android:** unzip (or clone the deployed repo) and open the folder in Android Studio. The project includes `gradle/wrapper/gradle-wrapper.properties`; Android Studio restores the wrapper and syncs automatically. Then just Run ▶.
+Like the classics, item odds depend on your position — leaders pull bananas and shells, back-markers pull stars and lightning.
 
-**iOS:** install [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), run `xcodegen generate` in the project folder, and open the generated `.xcodeproj` in Xcode. Alternatively, create a fresh SwiftUI app project in Xcode and drag in the `Sources/` files. Each generated project's README repeats these steps.
+## The game
 
-## How it works
+- **7 racers** on track: you plus 6 AI drivers with individual skill levels, racing lines, hazard dodging, and rubber-banding to keep the pack close.
+- **Arcade physics** — off-road grass slows you down, invisible barriers keep you in the corridor, heavier karts shove lighter ones in contact.
+- **Drifting** — hold Shift in a corner to slide; sparks charge blue then orange, and releasing grants a mini-turbo boost. Skid marks stay on the asphalt.
+- **Full race flow** — 3-2-1-GO countdown, live standings, lap counter, race timer, minimap, wrong-way warning, and a results podium.
+- **Crisp 3D rendering** — bloom post-processing, real-time shadows, ACES tone mapping, environment-mapped clearcoat car paint, iridescent shader-driven item boxes with sparkle bursts, 3D shell and banana models, procedural asphalt/grass/curb textures, sky dome, clouds, trees, and distant mountains, all generated in code.
+- **Synthesized audio** — engine hum, countdown, pickups, boosts, and impacts via WebAudio (no sound files).
 
-| Piece | File | What it does |
-|---|---|---|
-| Provider adapters | `js/providers.js` | Streaming SSE clients for the Anthropic Messages API (direct browser access), OpenAI Chat Completions, and Gemini `streamGenerateContent` |
-| System prompts | `js/prompts.js` | Instruct the model to emit complete projects as `===FILE: path=== … ===ENDFILE===` blocks (plus `===DELETE:` for removals on follow-ups) |
-| Parser | `js/parser.js` | Incrementally parses the streamed output into files, deletions, and chat notes — partial files render live |
-| App shell | `js/app.js` | Chat history, project state, file tree, code viewer, ZIP export (JSZip) |
-| GitHub deploy | `js/github.js` | Creates/updates the repo and pushes every file via the GitHub Contents API |
+## Code layout
 
-The full chat history (including previous generated files) is sent on each turn, so the model has complete context when you ask for changes.
-
-## Security notes
-
-- API keys and the GitHub token are stored in `localStorage` on your machine only. Don't use this on a shared computer.
-- Calling provider APIs from a browser exposes the key to anyone who can open your browser's dev tools — use scoped/limited keys where the provider supports them.
-- Generated code is LLM output: review it before shipping.
+```
+index.html         screens + HUD markup
+css/style.css      UI styling
+js/main.js         game loop, states, camera, collisions
+js/track.js        spline track, road mesh, scenery, textures
+js/kart.js         kart 3D model + arcade physics
+js/ai.js           AI drivers
+js/items.js        item boxes, power-ups, shells, bananas
+js/fx.js           item-box shader, particle bursts, item meshes
+js/characters.js   the 7-character roster
+js/input.js        keyboard + mouse-drag controls
+js/hud.js          HUD + minimap
+js/audio.js        WebAudio sound effects
+vendor/three.module.js  Three.js r164
+```
