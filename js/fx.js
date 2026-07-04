@@ -171,7 +171,8 @@ export class FX {
     this.bursts = [];
   }
 
-  burst(pos, colorA = 0xffe082, colorB = 0x80d8ff, count = 30) {
+  burst(pos, colorA = 0xffe082, colorB = 0x80d8ff, count = 30, opts = {}) {
+    const { life = 0.8, size = 0.3, speed = 1 } = opts;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const vel = [];
@@ -182,7 +183,7 @@ export class FX {
       positions[i * 3 + 2] = pos.z;
       const theta = Math.random() * Math.PI * 2;
       const up = Math.random() * 0.9 + 0.15;
-      const r = 3 + Math.random() * 6;
+      const r = (3 + Math.random() * 6) * speed;
       vel.push(new THREE.Vector3(Math.cos(theta) * r * (1 - up * 0.5), up * r, Math.sin(theta) * r * (1 - up * 0.5)));
       c.lerpColors(ca, cb, Math.random());
       colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
@@ -191,12 +192,12 @@ export class FX {
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const mat = new THREE.PointsMaterial({
-      size: 0.3, map: softCircleTexture(), vertexColors: true, transparent: true,
+      size, map: softCircleTexture(), vertexColors: true, transparent: true,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const points = new THREE.Points(geo, mat);
     this.scene.add(points);
-    this.bursts.push({ points, vel, age: 0, life: 0.8 });
+    this.bursts.push({ points, vel, age: 0, life });
   }
 
   update(dt) {
@@ -222,5 +223,63 @@ export class FX {
       b.points.geometry.attributes.position.needsUpdate = true;
       b.points.material.opacity = 1 - b.age / b.life;
     }
+  }
+}
+
+// ---------- skid marks ----------
+
+// Ring buffer of dark quads laid along the rear wheels while drifting/spinning.
+export class SkidMarks {
+  constructor(scene, maxQuads = 1200) {
+    this.max = maxQuads;
+    this.head = 0;
+    this.positions = new Float32Array(maxQuads * 6 * 3); // 2 triangles per quad
+    const geo = new THREE.BufferGeometry();
+    this.attr = new THREE.BufferAttribute(this.positions, 3);
+    this.attr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', this.attr);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x141414, transparent: true, opacity: 0.4, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide,
+    });
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+    scene.add(this.mesh);
+    this.last = new Map(); // kart -> { l, r } previous wheel positions
+  }
+
+  // Call every frame the kart is sliding; lays a strip since the previous call.
+  emit(kart) {
+    const l = kart.wheelWorld(-1);
+    const r = kart.wheelWorld(1);
+    const prev = this.last.get(kart);
+    if (prev && prev.l.distanceToSquared(l) < 25) { // skip teleports/respawns
+      this._quad(prev.l, l);
+      this._quad(prev.r, r);
+    }
+    this.last.set(kart, { l, r });
+  }
+
+  // Call when the kart stops sliding so the next drift starts a fresh strip.
+  break(kart) { this.last.delete(kart); }
+
+  _quad(a, b, width = 0.3) {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.05) return;
+    const px = (-dz / len) * width / 2, pz = (dx / len) * width / 2;
+    const y = 0.025;
+    const o = this.head * 18;
+    const p = this.positions;
+    // triangle 1: a-left, b-left, a-right — triangle 2: a-right, b-left, b-right
+    p[o] = a.x - px; p[o + 1] = y; p[o + 2] = a.z - pz;
+    p[o + 3] = b.x - px; p[o + 4] = y; p[o + 5] = b.z - pz;
+    p[o + 6] = a.x + px; p[o + 7] = y; p[o + 8] = a.z + pz;
+    p[o + 9] = a.x + px; p[o + 10] = y; p[o + 11] = a.z + pz;
+    p[o + 12] = b.x - px; p[o + 13] = y; p[o + 14] = b.z - pz;
+    p[o + 15] = b.x + px; p[o + 16] = y; p[o + 17] = b.z + pz;
+    this.head = (this.head + 1) % this.max;
+    this.attr.needsUpdate = true;
   }
 }

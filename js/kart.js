@@ -158,6 +158,14 @@ export class Kart {
     this.starTimer = 0;
     this.shrinkTimer = 0;
 
+    // Drifting (player only — set driftInput each frame)
+    this.driftInput = false;
+    this.drifting = false;
+    this.driftDir = 0;         // -1 left, +1 right
+    this.driftCharge = 0;
+    this.hopTimer = 0;
+    this.justMiniTurbo = 0;    // set to the stage (1|2) for one frame on release
+
     // Items
     this.item = null;            // item type id or null
     this.tripleCharges = 0;
@@ -196,6 +204,22 @@ export class Kart {
 
   applyBoost(dur = 1.6) { this.boostTimer = Math.max(this.boostTimer, dur); }
 
+  // 0 = charging, 1 = blue sparks (small turbo), 2 = orange sparks (big turbo)
+  get driftStage() {
+    return this.driftCharge >= 2.0 ? 2 : this.driftCharge >= 0.9 ? 1 : 0;
+  }
+
+  // World position of a rear wheel (side: -1 left, +1 right) for sparks/skid marks.
+  wheelWorld(side) {
+    const a = this.group.rotation.y;
+    const x = side * 0.85, z = -0.95;
+    return new THREE.Vector3(
+      this.pos.x + x * Math.cos(a) + z * Math.sin(a),
+      0.03,
+      this.pos.z - x * Math.sin(a) + z * Math.cos(a),
+    );
+  }
+
   applySpin() {
     if (this.starTimer > 0 || this.boostTimer > 0.8) return false; // star (and fresh boost ~ mushroom i-frames) protects
     this.spinTimer = 1.1;
@@ -220,7 +244,30 @@ export class Kart {
 
     const spinning = this.spinTimer > 0;
     const throttle = (this.controlsEnabled && !spinning) ? this.throttle : 0;
-    const steer = (this.controlsEnabled && !spinning) ? this.steer : 0;
+    let steer = (this.controlsEnabled && !spinning) ? this.steer : 0;
+
+    // Drift state machine
+    this.justMiniTurbo = 0;
+    this.hopTimer = Math.max(0, this.hopTimer - dt);
+    const wantDrift = this.controlsEnabled && !spinning && this.driftInput && this.speed > 12;
+    if (!this.drifting && wantDrift && Math.abs(steer) > 0.25) {
+      this.drifting = true;
+      this.driftDir = Math.sign(steer);
+      this.driftCharge = 0;
+      this.hopTimer = 0.26;
+    } else if (this.drifting && !wantDrift) {
+      const stage = this.driftStage;
+      if (!spinning && stage > 0) {
+        this.applyBoost(stage === 2 ? 1.4 : 0.8);
+        this.justMiniTurbo = stage;
+      }
+      this.drifting = false;
+      this.driftCharge = 0;
+    } else if (this.drifting) {
+      this.driftCharge += dt * (0.5 + Math.abs(steer));
+      // Locked into the drift direction; steering tightens or loosens the arc.
+      steer = this.driftDir * 0.8 + steer * 0.6;
+    }
 
     // Longitudinal
     const topSpeed = this.maxSpeed;
@@ -241,8 +288,9 @@ export class Kart {
     const speedFactor = Math.min(1, Math.abs(this.speed) / 9) * (1 - 0.25 * Math.min(1, Math.abs(this.speed) / this.maxSpeedBase));
     this.heading -= steer * this.steerRate * speedFactor * dt * Math.sign(this.speed || 1);
 
-    // Integrate
-    const dir = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
+    // Integrate — while drifting the kart travels wide of where the nose points
+    const moveHeading = this.heading + (this.drifting ? this.driftDir * 0.3 : 0);
+    const dir = new THREE.Vector3(Math.sin(moveHeading), 0, Math.cos(moveHeading));
     this.pos.addScaledVector(dir, this.speed * dt);
 
     // Track query
@@ -286,7 +334,9 @@ export class Kart {
 
   syncMesh(dt = 0) {
     this.group.position.copy(this.pos);
-    this.group.rotation.y = this.heading + this.visualSpin;
+    // Nose tucks into the corner while drifting; small hop on drift start.
+    this.group.rotation.y = this.heading + this.visualSpin - (this.drifting ? this.driftDir * 0.28 : 0);
+    this.group.position.y = this.hopTimer > 0 ? Math.sin((1 - this.hopTimer / 0.26) * Math.PI) * 0.3 : 0;
 
     for (const w of this.wheels) {
       w.spinner.rotation.x = this.wheelSpin;

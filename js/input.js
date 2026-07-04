@@ -46,6 +46,10 @@ export class Input {
     return s;
   }
 
+  get drift() {
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+  }
+
   get throttle() {
     let t = 0;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) t += 1;

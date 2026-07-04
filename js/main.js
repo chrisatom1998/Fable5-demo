@@ -4,7 +4,11 @@ import { Track } from './track.js';
 import { Kart } from './kart.js';
 import { AIDriver } from './ai.js';
 import { ItemManager, ITEM_INFO } from './items.js';
-import { FX } from './fx.js';
+import { FX, SkidMarks } from './fx.js';
+import { EffectComposer } from '../vendor/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from '../vendor/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from '../vendor/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
 import { Input } from './input.js';
 import { HUD } from './hud.js';
 import { GameAudio } from './audio.js';
@@ -28,10 +32,17 @@ scene.fog = new THREE.Fog(0xcfe8ff, 180, 750);
 
 const camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.1, 2000);
 
+// Post-processing: subtle bloom makes item boxes, boost flames and stars glow.
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.4, 0.5, 0.85));
+composer.addPass(new OutputPass());
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
 });
 
 // Lighting: warm sun + cool sky fill. The sun's shadow camera follows the player.
@@ -86,6 +97,7 @@ const track = new Track(scene);
 const audio = new GameAudio();
 const input = new Input(canvas);
 const fx = new FX(scene);
+const skids = new SkidMarks(scene);
 const items = new ItemManager(scene, track, audio, fx);
 
 let karts = [];
@@ -311,7 +323,7 @@ function frame(now) {
   lastTime = now;
 
   if (state === 'select') {
-    renderer.render(scene, camera);
+    composer.render();
     return;
   }
 
@@ -326,6 +338,7 @@ function frame(now) {
   } else {
     player.steer = input.steer;
     player.throttle = input.throttle;
+    player.driftInput = input.drift;
   }
   if (input.consumeUseItem() && state === 'race' && !player.finished) {
     items.use(player, karts, onItemEvent);
@@ -342,6 +355,22 @@ function frame(now) {
   items.update(dt, karts, onItemEvent);
   fx.update(dt);
   updateRanks();
+
+  // Drift feedback: skid marks + charge-colored sparks + mini-turbo payoff
+  for (const kart of karts) {
+    if (kart.drifting || kart.spinTimer > 0) skids.emit(kart);
+    else skids.break(kart);
+  }
+  if (player.drifting && player.driftStage > 0 && Math.random() < 0.7) {
+    const colors = player.driftStage === 2 ? [0xffb74d, 0xff5722] : [0x40c4ff, 0xb3e5fc];
+    for (const side of [-1, 1]) {
+      fx.burst(player.wheelWorld(side).setY(0.15), colors[0], colors[1], 3, { life: 0.35, size: 0.24, speed: 0.4 });
+    }
+  }
+  if (player.justMiniTurbo) {
+    audio.boost();
+    hud.toast(player.justMiniTurbo === 2 ? '🔥 Super mini-turbo!' : '💨 Mini-turbo!', 1200);
+  }
 
   // Finish detection
   for (const kart of karts) {
@@ -367,7 +396,7 @@ function frame(now) {
   hud.update(dt, player, state === 'countdown' ? 0 : raceTime, TOTAL_LAPS);
   audio.setEngine(Math.abs(player.speed) / (player.maxSpeedBase * 1.45));
 
-  renderer.render(scene, camera);
+  composer.render();
 }
 
 // Gentle centreline follower used once the player has finished.
